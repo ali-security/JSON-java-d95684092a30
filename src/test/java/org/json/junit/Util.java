@@ -117,4 +117,71 @@ public class Util {
             );
         }
     }
+
+    /**
+     * Builds a malformed XML document made of the given number of nested,
+     * never closed, {@code <a>} elements.
+     * @param depth the number of nested elements
+     * @return the XML document
+     */
+    public static String deeplyNestedXml(int depth) {
+        return new String(new char[depth]).replace("\0", "<a>");
+    }
+
+    /**
+     * Builds a well-formed XML document made of the given number of nested
+     * {@code <a>} elements.
+     * @param depth the number of nested elements
+     * @return the XML document
+     */
+    public static String wellFormedNestedXml(int depth) {
+        return deeplyNestedXml(depth) + new String(new char[depth]).replace("\0", "</a>");
+    }
+
+    /**
+     * Runs the given task on a dedicated thread with a large (8 MiB) stack and
+     * returns what it threw. The tests may be run with a small stack (for
+     * example -Xss512k), on which a few hundred levels of recursive parsing can
+     * already overflow. Running the task on its own large stack lets a test tell
+     * a parse rejected by a nesting depth limit apart from one that simply ran
+     * out of stack.
+     * @param task the code to run
+     * @return the Throwable thrown by the task, or null if it completed normally
+     */
+    public static Throwable throwableFromLargeStack(final Runnable task) {
+        final Throwable[] thrown = new Throwable[1];
+        Thread thread = new Thread(null, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    task.run();
+                } catch (Throwable t) {
+                    thrown[0] = t;
+                }
+            }
+        }, "large-stack-test", 8L * 1024 * 1024);
+        thread.start();
+        try {
+            thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for the large stack test thread");
+        }
+        return thrown[0];
+    }
+
+    /**
+     * Asserts that the given Throwable is the JSONException thrown by the XML
+     * parsers when the maximum nesting depth is reached.
+     * @param thrown the Throwable to check, null if nothing was thrown
+     * @param maxNestingDepth the expected maximum nesting depth
+     */
+    public static void assertMaxNestingDepthReached(Throwable thrown, int maxNestingDepth) {
+        if (thrown == null) {
+            fail("Expecting a JSONException");
+        }
+        assertTrue("Wrong throwable thrown: " + thrown, thrown instanceof JSONException);
+        assertTrue("Wrong throwable thrown: not expecting message <" + thrown.getMessage() + ">",
+            thrown.getMessage().startsWith("Maximum nesting depth of " + maxNestingDepth + " reached"));
+    }
 }
